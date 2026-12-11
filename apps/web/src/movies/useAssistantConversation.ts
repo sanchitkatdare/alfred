@@ -36,7 +36,8 @@ export function useAssistantConversation(ask: (question: string, options: AskOpt
   const abort = useRef<AbortController | null>(null);
   const nextTurnId = useRef(1);
 
-  const runAssistant = async (query: string, hints: SearchHints, logRules: (entry: number) => void, tier: "default" | "oracle" = "default") => {
+  /** Runs one question. Resolves to the error the user sees, or undefined after an answer. */
+  const runAssistant = async (query: string, hints: SearchHints, logRules: (entry: number) => void, tier: "default" | "oracle" = "default"): Promise<string | undefined> => {
     const question = query.trim();
     if (!question) return;
     const id = nextTurnId.current++;
@@ -79,8 +80,11 @@ export function useAssistantConversation(ask: (question: string, options: AskOpt
       const outcome = turnOutcome(result, tier, found, [...seen.values()]);
       if (outcome.status === "done") history.current = result.transcript.filter((m) => m.role !== "system");
       update((t) => ({ ...t, ...outcome }));
+      return outcome.error;
     } catch (e) {
-      update((t) => ({ ...t, status: "failed", error: friendlyError(e), offerOracle: tier === "default" }));
+      const error = friendlyError(e);
+      update((t) => ({ ...t, status: "failed", error, offerOracle: tier === "default" }));
+      return error;
     } finally {
       dev.finish(entry);
       currentEntry.current = null;

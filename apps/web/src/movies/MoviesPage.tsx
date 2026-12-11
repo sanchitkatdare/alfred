@@ -2,7 +2,7 @@ import { decideRoute, parse, type Chip, type ParserConfig } from "@alfred/agent-
 import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import tmdbLogo from "../../../../assets/tmdb.svg";
-import { createEmbedClient } from "./api";
+import { createEmbedClient, friendlyError } from "./api";
 import { describeHints, DevPanel } from "./DevPanel";
 import { short, useDevLog, type DevLog } from "./devlog";
 import { AssistantPanel } from "./AssistantPanel";
@@ -17,6 +17,8 @@ import { useWatched } from "./useWatched";
 import { wordSegments } from "./highlight";
 import { pipelineStages, type PipelineStage } from "./pipeline";
 import { ResultsPanel } from "./ResultsPanel";
+import { ensureSession } from "./turnstile";
+import { CAP_REACHED, countsTowardCap, DAILY_QUESTIONS, questionsToday, recordQuestion } from "./dailyCap";
 import { decideAppRoute, type AppRoute } from "./routing";
 import { useAssistantConversation } from "./useAssistantConversation";
 import { searchKey, useSemanticSearch } from "./useSemanticSearch";
@@ -97,7 +99,7 @@ function Footer({ devMode, onToggleDev }: { devMode: boolean; onToggleDev(): voi
       <Corner devMode={devMode} onToggleDev={onToggleDev} />
       <footer className="foot">
         <p><img src={tmdbLogo} alt="TMDB" height={10} /> This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
-        <p>Search text and assistant questions are sent to Cloudflare Workers AI. Your watched list stays in this browser.</p>
+        <p>Search text and assistant questions are sent to Cloudflare Workers AI, and assistant questions may be logged by Cloudflare AI Gateway. Before the first question, Cloudflare Turnstile checks for bots. Your watched list stays in this browser.</p>
       </footer>
     </>
   );
@@ -236,6 +238,8 @@ function MovieSearch({ meta, catalog, config, dev, loadEntry, devMode, onToggleD
   const lookupText = liveLookupText ? { text: liveLookupText } : lookupResult?.query === query ? lookupResult : null;
 
   const setText = (text: string) => {
+    // Editing or clearing the input during the human check cancels the question: it would answer the old text.
+    humanCheck.current?.abort();
     setQuery(text.slice(0, MAX_QUERY_CHARS));
     setRemoved(new Set());
     setSearchError(null);
@@ -255,11 +259,31 @@ function MovieSearch({ meta, catalog, config, dev, loadEntry, devMode, onToggleD
     setText(query.replace(new RegExp(`${escaped}\\s*$`, "i"), `${s.to} `));
     inputRef.current?.focus();
   };
-  const busy = searching || running;
+  // The human check (Turnstile) runs before the first assistant question in a session; the widget shows only if it needs a click.
+  const turnstileRef = useRef<HTMLDivElement>(null);
+  const [verifying, setVerifying] = useState(false);
+  const humanCheck = useRef<AbortController | null>(null);
+  const busy = searching || running || verifying;
   // Every question, Oracle included, starts a new conversation: the panel shows only the latest answer.
-  const askAssistant = (tier?: "oracle") => {
+  const askAssistant = async (tier?: "oracle") => {
     resetConversation();
-    return runAssistant(query, chipsToSearchHints(chips), logRules, tier);
+    if (questionsToday() >= DAILY_QUESTIONS) {
+      setSearchError(CAP_REACHED);
+      return;
+    }
+    setVerifying(true);
+    const check = (humanCheck.current = new AbortController());
+    try {
+      await ensureSession(turnstileRef.current!, check.signal);
+    } catch (e) {
+      if (!check.signal.aborted) setSearchError(friendlyError(e));
+      return;
+    } finally {
+      humanCheck.current = null;
+      setVerifying(false);
+    }
+    const error = await runAssistant(query, chipsToSearchHints(chips), logRules, tier);
+    if (countsTowardCap(error)) recordQuestion();
   };
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -371,6 +395,7 @@ function MovieSearch({ meta, catalog, config, dev, loadEntry, devMode, onToggleD
           {devMode && <Pipeline stages={pipelineStages(dev.entries.find((e) => e.kind !== "load" && e.title.trim() === query.trim()) ?? null, parseMs)} />}
           {query.length >= MAX_QUERY_CHARS - 50 && <span className="note counter">{query.length}/{MAX_QUERY_CHARS} characters</span>}
         </form>
+        <div ref={turnstileRef} className="turnstile" />
         </div>
 
         {!layoutHome && <>

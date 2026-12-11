@@ -7,7 +7,7 @@ Work in progress.
 ## Structure
 
 - `libs/agent-harness` - parser, router, tool registry, agent loop
-- `apps/web` - movies app (Vite + React) and Cloudflare Pages Functions
+- `apps/web` - movies app (Vite + React) and its Cloudflare Worker (API and static assets)
 
 ## Run
 

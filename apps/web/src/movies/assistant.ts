@@ -11,6 +11,9 @@ export const MAX_TOOL_RESULT_CHARS = 3_900;
 export const QUESTION_LIMIT_MS = { default: 30_000, oracle: 60_000 } as const;
 /** Server error when one model call passes its time limit. */
 export const MODEL_TOO_SLOW = "The model took too long.";
+/** Server refusals that come before any model call (429 per-IP limit, 401 no session): such a question is not counted. */
+export const TOO_MANY_REQUESTS = "Too many requests from your network. Wait a minute and try again.";
+export const VERIFY_FIRST = "Verify you are human before asking the assistant. Reload the page and try again.";
 
 /** True when the run ended because of a time limit, either for the question or for one model call. */
 export function isTimeout(result: AgentResult): boolean {

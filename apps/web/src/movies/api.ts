@@ -1,4 +1,4 @@
-/** Calls to our Pages Functions. Error messages from the server are shown to the user as they are. */
+/** Calls to our Worker API. Error messages from the server are shown to the user as they are. */
 
 async function post<T>(path: string, body: unknown, fetchImpl: typeof fetch): Promise<T> {
   const res = await fetchImpl(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

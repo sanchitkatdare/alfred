@@ -33,6 +33,15 @@ const see = (page: Page, text: string | RegExp) => page.getByText(text).first().
 async function notSee(page: Page, text: string | RegExp) {
   if (await page.getByText(text).count()) throw new Error(`unexpected text: ${text}`);
 }
+/** Questions counted toward today's cap in this browser. */
+const questionsCounted = (page: Page) => page.evaluate(`JSON.parse(localStorage.getItem("alfred.questions") ?? "null")?.count ?? 0`) as Promise<number>;
+async function expectCounted(page: Page, n: number) {
+  const counted = await questionsCounted(page);
+  if (counted !== n) throw new Error(`${counted} questions counted toward the daily cap, expected ${n}`);
+}
+/** A Turnstile stand-in; `onRender` is page code that runs with the widget options `o`. */
+const fakeTurnstile = (page: Page, onRender: string) =>
+  page.route("https://challenges.cloudflare.com/**", (r) => r.fulfill({ contentType: "text/javascript", body: `window.turnstile = { render(el, o) { ${onRender} return "w"; }, remove() {} };` }));
 
 const scenarios: { name: string; setup?(page: Page): Promise<unknown>; check(page: Page): Promise<void> }[] = [
   {
@@ -145,6 +154,76 @@ const scenarios: { name: string; setup?(page: Page): Promise<unknown>; check(pag
     },
   },
   {
+    name: "daily assistant cap reached: a clear message, no question sent",
+    async setup(page) {
+      const today = new Date().toISOString().slice(0, 10);
+      await page.addInitScript(`localStorage.setItem("alfred.questions", JSON.stringify({ day: "${today}", count: 10 }));`);
+      await page.route("**/api/movies/chat", () => { throw new Error("the assistant was called past the daily cap"); });
+    },
+    async check(page) {
+      await ask(page, ASSISTANT);
+      await see(page, /You have asked 10 assistant questions today\. The assistant resumes at 00:00 UTC/);
+    },
+  },
+  {
+    name: "too many requests (429): the server's message, and the question is not counted",
+    setup: (page) => page.route("**/api/movies/chat", (r) => json(r, 429, { error: "Too many requests from your network. Wait a minute and try again." })),
+    async check(page) {
+      await ask(page, ASSISTANT);
+      await see(page, "Too many requests from your network. Wait a minute and try again.");
+      await expectCounted(page, 0);
+    },
+  },
+  {
+    name: "model too slow (504): the question still counts, since the model ran",
+    setup: (page) => page.route("**/api/movies/chat", (r) => json(r, 504, { error: "The model took too long." })),
+    async check(page) {
+      await ask(page, ASSISTANT);
+      await see(page, /Ask Oracle/);
+      await expectCounted(page, 1);
+    },
+  },
+  {
+    name: "human check not solved in time: a message, Search works again, nothing counted",
+    async setup(page) {
+      await fakeTurnstile(page, `setTimeout(() => o["timeout-callback"]());`);
+      await page.route("**/api/movies/chat", () => { throw new Error("the assistant was called without a session"); });
+    },
+    async check(page) {
+      await ask(page, ASSISTANT);
+      await see(page, "The human check timed out. Search again to retry.");
+      await page.getByRole("button", { name: "Search", exact: true }).and(page.locator(":enabled")).waitFor({ timeout: TIMEOUT });
+      await expectCounted(page, 0);
+    },
+  },
+  {
+    name: "editing the text during the human check cancels the question",
+    async setup(page) {
+      // A challenge that waits for a click that never comes.
+      await fakeTurnstile(page, "");
+      await page.route("**/api/movies/chat", () => { throw new Error("the assistant answered the old text"); });
+    },
+    async check(page) {
+      await ask(page, ASSISTANT);
+      await page.getByRole("img", { name: "Searching" }).waitFor({ timeout: TIMEOUT });
+      await page.locator("#q").fill("korean thriller");
+      await page.getByRole("button", { name: "Search", exact: true }).and(page.locator(":enabled")).waitFor({ timeout: TIMEOUT });
+      await notSee(page, /human check/i);
+      await expectCounted(page, 0);
+    },
+  },
+  {
+    name: "human check rejected: the server's message, no question sent",
+    async setup(page) {
+      await page.route("**/api/movies/session", (r) => json(r, 403, { error: "Verification failed. Reload the page and try again." }));
+      await page.route("**/api/movies/chat", () => { throw new Error("the assistant was called without a session"); });
+    },
+    async check(page) {
+      await ask(page, ASSISTANT);
+      await see(page, "Verification failed. Reload the page and try again.");
+    },
+  },
+  {
     name: "storage blocked (private mode): the page works and Mark watched hides the movie",
     setup: (page) =>
       // A string, not a function: tsx rewrites functions with helpers that do not exist in the page.
@@ -169,6 +248,11 @@ try {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     try {
+      // Offline Turnstile and session: the widget answers at once with Cloudflare's dummy token; scenarios may override.
+      await page.route("https://challenges.cloudflare.com/**", (r) =>
+        r.fulfill({ contentType: "text/javascript", body: `window.turnstile = { render(el, o) { setTimeout(() => o.callback("XXXX.DUMMY.TOKEN.XXXX")); return "w"; }, remove() {} };` }),
+      );
+      await page.route("**/api/movies/session", (r) => json(r, 200, { ok: true }));
       await s.setup?.(page);
       await page.goto(cli.url!);
       await s.check(page);

@@ -1,8 +1,17 @@
-// Cloudflare Pages config. Functions live in ./functions, shared server code in ./server.
+// Cloudflare Worker with static assets (moved from Pages on 2026-11-07 for the Rate Limiting binding, which Pages Functions lack).
+// The built page and public/data are assets; only /api/* runs the Worker (worker/index.ts, shared code in ./server).
 // Search vectors and story text are static files in public/data (see scripts/seed.ts), so no Vectorize binding.
 {
   "name": "alfred",
-  "pages_build_output_dir": "./dist",
+  "main": "./worker/index.ts",
   "compatibility_date": "2026-10-01",
-  "ai": { "binding": "AI", "remote": true }
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "ai": { "binding": "AI", "remote": true },
+  // Per visitor IP, per 60 s (counted per Cloudflare location, so approximate). A question makes up to 5 model calls.
+  "ratelimits": [
+    { "name": "EMBED_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "CHAT_LIMIT", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
+    { "name": "ORACLE_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } },
+    { "name": "SESSION_LIMIT", "namespace_id": "1004", "simple": { "limit": 10, "period": 60 } }
+  ]
 }

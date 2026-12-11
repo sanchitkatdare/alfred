@@ -182,7 +182,7 @@ footer { font-size: 13px; color: var(--muted); }
     <p>The design is consistent and much simpler than the first prompt. Hosting costs nothing. Most requests make no LLM call, and the UI shows every routing decision. The open risks are Workers AI tool-calling quality, the daily free quota, and real latency. A one-hour spike can test all three.</p>
   </div>
   <div class="decisions" aria-label="Decisions so far">
-    <div class="decision"><span class="k">Hosting</span><span class="v">Cloudflare Pages + Functions, free plan</span><span class="was">Replaces Fly.io static server</span></div>
+    <div class="decision"><span class="k">Hosting</span><span class="v">Cloudflare Worker with static assets, free plan</span><span class="was">Replaces Pages + Functions (2026-11-07, for per-IP rate limits) and Fly.io</span></div>
     <div class="decision"><span class="k">LLM</span><span class="v">Workers AI granite-4.0-h-micro for assistant tasks; gemma-4-26b-a4b-it behind "Ask Oracle instead"</span><span class="was">Replaces WebLLM in the browser</span></div>
     <div class="decision"><span class="k">Routing</span><span class="v">Rules first, embeddings second, LLM last</span><span class="was">Decision trace shown in the UI</span></div>
     <div class="decision"><span class="k">Catalog</span><span class="v">≤ 20k movies, by language shares (English 60%, Indian 15%, world 25%). Metadata and 8-bit search vectors in the browser</span><span class="was">Replaces Orama and Dexie</span></div>
@@ -239,7 +239,7 @@ footer { font-size: 13px; color: var(--muted); }
     <div class="node"><b>apps/web/scripts/seed.ts</b><span class="muted">Fetch from TMDB. Embed title, tagline, genres, overview and keywords with Workers AI.</span></div>
     <div class="arrow" aria-hidden="true">→</div>
     <div class="outs">
-      <div class="node"><b>catalog-meta.json + catalog-synopses.json</b><span class="muted">Static files on Pages. About 1.2 MB gzipped at 10k, about 2.5 MB at 20k (estimate).</span></div>
+      <div class="node"><b>catalog-meta.json + catalog-synopses.json</b><span class="muted">Static assets. About 1.2 MB gzipped at 10k, about 2.5 MB at 20k (estimate).</span></div>
       <div class="node"><b>catalog-vectors.bin</b><span class="muted">8-bit vectors, 384 per movie: 3.84 MB at 10k, 7.68 MB at 20k; 8 MB budget enforced by the seed.</span></div>
       <div class="node"><b>stories/0-63.json</b><span class="muted">Overview, tagline, keywords. Fetched only for get_movie_details.</span></div>
     </div>
@@ -332,10 +332,10 @@ footer { font-size: 13px; color: var(--muted); }
     <table>
       <thead><tr><th>Data</th><th>Location</th><th>Size (estimate)</th><th>Lifetime</th></tr></thead>
       <tbody>
-        <tr><td>App shell (HTML, JS, CSS)</td><td>Pages CDN</td><td class="num">≈ 150 KB gz</td><td>Until next deploy</td></tr>
-        <tr><td>Catalog metadata and dictionaries</td><td>Pages, then browser memory</td><td class="num">≈ 500 KB gz</td><td>HTTP cache</td></tr>
-        <tr><td>Search vectors (20k × 384, 8-bit)</td><td>Pages, then browser memory</td><td class="num">7.68 MB</td><td>HTTP cache</td></tr>
-        <tr><td>Story text (overview, tagline, keywords)</td><td>Pages, 64 files, fetched on demand</td><td class="num">≈ 5 MB total</td><td>HTTP cache</td></tr>
+        <tr><td>App shell (HTML, JS, CSS)</td><td>Static assets (CDN)</td><td class="num">≈ 150 KB gz</td><td>Until next deploy</td></tr>
+        <tr><td>Catalog metadata and dictionaries</td><td>Static assets, then browser memory</td><td class="num">≈ 500 KB gz</td><td>HTTP cache</td></tr>
+        <tr><td>Search vectors (20k × 384, 8-bit)</td><td>Static assets, then browser memory</td><td class="num">7.68 MB</td><td>HTTP cache</td></tr>
+        <tr><td>Story text (overview, tagline, keywords)</td><td>Static assets, 64 files, fetched on demand</td><td class="num">≈ 5 MB total</td><td>HTTP cache</td></tr>
         <tr><td>Watched list, ratings, pantry, shopping list</td><td>localStorage</td><td class="num">&lt; 50 KB, capped</td><td>Per browser. Safari can clear it after 7 days without a visit.</td></tr>
         <tr><td>Assistant conversation</td><td>Browser memory</td><td class="num">Small</td><td>Until the tab closes</td></tr>
         <tr><td>Model name, token limits, rate limits</td><td>Worker config</td><td class="num">n/a</td><td>Server only. The client cannot change them.</td></tr>
@@ -347,8 +347,8 @@ footer { font-size: 13px; color: var(--muted); }
     <table>
       <thead><tr><th>Service</th><th>Free limit</th><th>Our expected use</th></tr></thead>
       <tbody>
-        <tr><td>Pages</td><td>Unlimited static requests</td><td>App shell and catalog files</td></tr>
-        <tr><td>Workers / Functions</td><td class="num">100k requests/day</td><td>Submits only. Typing makes no requests.</td></tr>
+        <tr><td>Static assets</td><td>Unlimited requests (the Worker does not run for them)</td><td>App shell and catalog files</td></tr>
+        <tr><td>Workers</td><td class="num">100k requests/day</td><td>/api only: submits. Typing makes no requests. Per-IP limits: 30 searches, 20 model calls (Oracle 10) per minute.</td></tr>
         <tr><td>Workers AI</td><td class="num">10k neurons/day</td><td>Mostly assistant LLM calls. Measure in the spike.</td></tr>
         <tr><td>Vectorize</td><td class="num">Not used</td><td>Search vectors are static files. No storage or query limits apply.</td></tr>
       </tbody>
@@ -377,7 +377,7 @@ footer { font-size: 13px; color: var(--muted); }
 │   └── agent-harness/     <span class="c"># parser, router, workflow runner, agent loop,</span>
 │                          <span class="c"># tool registry, validation, LLMProvider interface</span>
 └── apps/
-    └── web/               <span class="c"># one Cloudflare Pages project</span>
+    └── web/               <span class="c"># one Cloudflare Worker with static assets</span>
         ├── src/           <span class="c"># Vite + React: chip UI, localStorage, movie tools</span>
         ├── functions/api/movies/
         │   ├── embed.ts   <span class="c"># query text to vector (Workers AI)</span>
@@ -414,7 +414,7 @@ footer { font-size: 13px; color: var(--muted); }
   var FLOWS = [
     { id: "load", tab: "Page load", total: "First paint ≈ 0.1-0.3 s · 0 AI calls", steps: [
       { from: 0, to: 1, label: "GET app shell (HTML, JS, CSS)", meta: "≈ 150 KB gz" },
-      { from: 1, to: 0, label: "Static files from CDN cache", meta: "Pages" },
+      { from: 1, to: 0, label: "Static files from CDN cache", meta: "Static assets" },
       { self: 0, label: "Render UI. Read watched list and pantry from localStorage.", meta: "< 5 ms" },
       { from: 0, to: 1, label: "GET catalog-meta.json, synopses and catalog-vectors.bin; search bar disabled with a progress bar until done", meta: "≈ 9 MB gz at 20k" },
       { self: 0, label: "Build in-memory index and rule dictionaries", meta: "≈ 20-50 ms" } ] },
@@ -442,7 +442,7 @@ footer { font-size: 13px; color: var(--muted); }
     var f = FLOWS.filter(function (x) { return x.id === id; })[0];
     Array.prototype.forEach.call(tabs.children, function (b) { b.setAttribute("aria-selected", b.getAttribute("data-id") === id ? "true" : "false"); });
     var h = '<div class="seq-inner"><div class="seq-total"><span>' + f.tab + "</span><span>" + f.total + "</span></div>" +
-      '<div class="lanes"><div>Browser<span>React app, harness</span></div><div>Cloudflare edge<span>Pages, Functions</span></div><div>AI<span>Workers AI, AI Gateway</span></div></div><div class="steps">';
+      '<div class="lanes"><div>Browser<span>React app, harness</span></div><div>Cloudflare edge<span>Worker, static assets</span></div><div>AI<span>Workers AI, AI Gateway</span></div></div><div class="steps">';
     f.steps.forEach(function (s, i) {
       var n = '<span class="n">' + (i + 1) + ".</span>", meta = s.meta ? '<span class="meta">' + s.meta + "</span>" : "";
       if (s.self !== undefined) {
