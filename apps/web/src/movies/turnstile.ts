@@ -71,7 +71,13 @@ export async function ensureSession(container: HTMLElement, signal?: AbortSignal
   const res = await fetchImpl("/api/movies/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }), signal });
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(data?.error ?? "The human check failed. Reload the page and try again.");
+    // No readable reply from a 5xx: keep the status, so friendlyError says the server cannot be reached.
+    throw new Error(data?.error ?? (res.status >= 500 ? `Request failed (HTTP ${res.status})` : "The human check failed. Reload the page and try again."));
   }
   sessionUntil = Date.now() + SESSION_MS;
+}
+
+/** The server refused the session (401): the next question runs the human check again. */
+export function forgetSession(): void {
+  sessionUntil = 0;
 }

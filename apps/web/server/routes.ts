@@ -49,7 +49,7 @@ export async function handleSession(request: Request, env: Env): Promise<Respons
   if (!(await verifyTurnstile(token, env.TURNSTILE_SECRET_KEY, request.headers.get("CF-Connecting-IP")))) {
     return Response.json({ error: "Verification failed. Reload the page and try again." }, { status: 403 });
   }
-  return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(await signSession(env.SESSION_SECRET, now())) } });
+  return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(await signSession(env.SESSION_SECRET, now()), request.url) } });
 }
 
 /** POST /api/movies/chat: one model call of the browser's agent loop. Needs the session cookie from /api/movies/session. */

@@ -3,6 +3,8 @@
 import type { Env } from "../server/env";
 import { handleApi } from "../server/routes";
 
+const SERVER_ERROR = "Something went wrong on the server. Search and filters still work.";
+
 /** API answers are JSON for our page only: no sniffing, no caching, no framing. Static files get theirs from public/_headers. */
 function withApiHeaders(res: Response): Response {
   const out = new Response(res.body, res);
@@ -14,7 +16,15 @@ function withApiHeaders(res: Response): Response {
 
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname.startsWith("/api/")) return withApiHeaders(await handleApi(request, env));
+    if (new URL(request.url).pathname.startsWith("/api/")) {
+      try {
+        return withApiHeaders(await handleApi(request, env));
+      } catch (e) {
+        // Details stay in the server log. Common cause: a secret (SESSION_SECRET, TURNSTILE_SECRET_KEY) is not set.
+        console.error("api failed", e);
+        return withApiHeaders(Response.json({ error: SERVER_ERROR }, { status: 500 }));
+      }
+    }
     return env.ASSETS.fetch(request);
   },
 } satisfies ExportedHandler<Env>;

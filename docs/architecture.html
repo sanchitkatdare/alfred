@@ -379,10 +379,13 @@ footer { font-size: 13px; color: var(--muted); }
 └── apps/
     └── web/               <span class="c"># one Cloudflare Worker with static assets</span>
         ├── src/           <span class="c"># Vite + React: chip UI, localStorage, movie tools</span>
-        ├── functions/api/movies/
+        ├── worker/
+        │   └── index.ts   <span class="c"># the Worker: /api/* to server/routes.ts, the rest is static assets</span>
+        ├── server/
+        │   ├── routes.ts  <span class="c"># embed, chat, session: rate limits, then the handler</span>
         │   ├── embed.ts   <span class="c"># query text to vector (Workers AI)</span>
-        │   └── chat.ts    <span class="c"># fixed model and tools, via AI Gateway</span>
-        ├── server/        <span class="c"># shared server code</span>
+        │   ├── chat.ts    <span class="c"># fixed model and tools, via AI Gateway</span>
+        │   └── session.ts <span class="c"># Turnstile check and signed session cookie</span>
         └── scripts/
             ├── seed.ts    <span class="c"># TMDB to catalog, vector and story files</span>
             └── compare-models.ts</pre>
@@ -394,7 +397,7 @@ footer { font-size: 13px; color: var(--muted); }
     <h2 id="h-next">Open items</h2>
   </div>
   <ul class="todo">
-    <li><span class="st next">Next</span><span>Latency and quota spike: one Pages Function, 100 seed items. Log time per step and neurons per assistant request.</span></li>
+    <li><span class="st next">Next</span><span>Latency and quota spike: the Worker, 100 seed items. Log time per step and neurons per assistant request.</span></li>
     <li><span class="st open">Done</span><span>LLM chosen: granite-4.0-h-micro with parser hints. See Model selection.</span></li>
     <li><span class="st open">Open</span><span>Catalog source and license. TMDB requires attribution. IMDb datasets are non-commercial only.</span></li>
     <li><span class="st open">Done</span><span>Vectorize replaced by static 8-bit vectors in the browser. Same rankings as full precision on 20 test queries.</span></li>

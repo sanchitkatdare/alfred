@@ -184,6 +184,35 @@ const scenarios: { name: string; setup?(page: Page): Promise<unknown>; check(pag
     },
   },
   {
+    name: "session lost (401): the human check runs again and the question is answered",
+    async setup(page) {
+      let sessions = 0;
+      await page.route("**/api/movies/session", (r) => { sessions++; return json(r, 200, { ok: true }); });
+      // Refused until the page runs the human check a second time.
+      await page.route("**/api/movies/chat", (r) => (sessions >= 2 ? reply("Try Heat (1995).")(r) : json(r, 401, { error: "Verify you are human before asking the assistant. Reload the page and try again." })));
+    },
+    async check(page) {
+      await ask(page, ASSISTANT);
+      await see(page, "Try Heat (1995).");
+      await notSee(page, /Verify you are human/);
+      await expectCounted(page, 1);
+    },
+  },
+  {
+    name: "Ask Oracle at the daily cap: the cap message, and the answer stays",
+    async setup(page) {
+      const today = new Date().toISOString().slice(0, 10);
+      await page.addInitScript(`localStorage.setItem("alfred.questions", JSON.stringify({ day: "${today}", count: 9 }));`);
+      await page.route("**/api/movies/chat", (r) => json(r, 504, { error: "The model took too long." }));
+    },
+    async check(page) {
+      await ask(page, ASSISTANT);
+      await page.getByRole("button", { name: /Ask Oracle/ }).first().click();
+      await see(page, /You have asked 10 assistant questions today/);
+      await see(page, ASSISTANT);
+    },
+  },
+  {
     name: "human check not solved in time: a message, Search works again, nothing counted",
     async setup(page) {
       await fakeTurnstile(page, `setTimeout(() => o["timeout-callback"]());`);

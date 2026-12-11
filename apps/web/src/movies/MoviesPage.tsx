@@ -6,7 +6,7 @@ import { createEmbedClient, friendlyError } from "./api";
 import { describeHints, DevPanel } from "./DevPanel";
 import { short, useDevLog, type DevLog } from "./devlog";
 import { AssistantPanel } from "./AssistantPanel";
-import { createMovieAssistant } from "./assistant";
+import { createMovieAssistant, VERIFY_FIRST } from "./assistant";
 import type { CatalogMeta, Movie } from "./catalog";
 import { buildMovieParserConfig, MOVIE_ROUTER_OPTIONS } from "./config";
 import { catalogLoadFailure, loadCatalog, onceUntilFailure, loadStories, loadSynopses, loadVectors, vectorBytes } from "./data";
@@ -17,7 +17,7 @@ import { useWatched } from "./useWatched";
 import { wordSegments } from "./highlight";
 import { pipelineStages, type PipelineStage } from "./pipeline";
 import { ResultsPanel } from "./ResultsPanel";
-import { ensureSession } from "./turnstile";
+import { ensureSession, forgetSession } from "./turnstile";
 import { CAP_REACHED, countsTowardCap, DAILY_QUESTIONS, questionsToday, recordQuestion } from "./dailyCap";
 import { decideAppRoute, type AppRoute } from "./routing";
 import { useAssistantConversation } from "./useAssistantConversation";
@@ -265,12 +265,14 @@ function MovieSearch({ meta, catalog, config, dev, loadEntry, devMode, onToggleD
   const humanCheck = useRef<AbortController | null>(null);
   const busy = searching || running || verifying;
   // Every question, Oracle included, starts a new conversation: the panel shows only the latest answer.
-  const askAssistant = async (tier?: "oracle") => {
-    resetConversation();
+  // A 401 means the server no longer has our session (cookie lost, secret changed): check again and retry once.
+  const askAssistant = async (tier?: "oracle", retried = false): Promise<void> => {
+    // The cap comes first, so Ask Oracle at the cap keeps the answer on screen.
     if (questionsToday() >= DAILY_QUESTIONS) {
       setSearchError(CAP_REACHED);
       return;
     }
+    resetConversation();
     setVerifying(true);
     const check = (humanCheck.current = new AbortController());
     try {
@@ -282,8 +284,12 @@ function MovieSearch({ meta, catalog, config, dev, loadEntry, devMode, onToggleD
       humanCheck.current = null;
       setVerifying(false);
     }
-    const error = await runAssistant(query, chipsToSearchHints(chips), logRules, tier);
-    if (countsTowardCap(error)) recordQuestion();
+    const { error, modelCalls } = await runAssistant(query, chipsToSearchHints(chips), logRules, tier);
+    if (countsTowardCap(error, modelCalls)) recordQuestion();
+    if (error === VERIFY_FIRST) {
+      forgetSession();
+      if (!retried && !modelCalls) return askAssistant(tier, true);
+    }
   };
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();

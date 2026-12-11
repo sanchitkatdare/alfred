@@ -29,5 +29,8 @@ export function recordQuestion(now = new Date(), storage = browserStorage): void
   }
 }
 
-/** A finished question counts unless the server refused it before any model call (per-IP limit, no session): those used no neurons. */
-export const countsTowardCap = (error: string | undefined) => error !== TOO_MANY_REQUESTS && error !== VERIFY_FIRST;
+/**
+ * A finished question counts unless the server refused it (per-IP limit, no session) before any model call finished:
+ * such a question used no neurons. A refusal on a later call still counts, because the earlier calls ran.
+ */
+export const countsTowardCap = (error: string | undefined, modelCalls: number) => modelCalls > 0 || (error !== TOO_MANY_REQUESTS && error !== VERIFY_FIRST);

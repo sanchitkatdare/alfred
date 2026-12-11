@@ -20,8 +20,10 @@ describe("session cookie", () => {
     expect(await hasSession(withCookie(""), "s3cret", NOW)).toBe(false);
   });
 
-  it("sets an HttpOnly, Secure, same-site cookie for the API only", () => {
-    expect(sessionCookie("v")).toBe(`${SESSION_COOKIE}=v; Max-Age=${SESSION_SECONDS}; Path=/api; HttpOnly; Secure; SameSite=Strict`);
+  it("sets an HttpOnly, Secure, same-site cookie for the API only; not Secure on plain-http localhost", () => {
+    expect(sessionCookie("v", "https://alfred.example/api/movies/session")).toBe(`${SESSION_COOKIE}=v; Max-Age=${SESSION_SECONDS}; Path=/api; HttpOnly; Secure; SameSite=Strict`);
+    expect(sessionCookie("v", "http://alfred.example/api/movies/session")).toContain("; Secure;");
+    expect(sessionCookie("v", "http://localhost:8788/api/movies/session")).toBe(`${SESSION_COOKIE}=v; Max-Age=${SESSION_SECONDS}; Path=/api; HttpOnly; SameSite=Strict`);
   });
 });
 

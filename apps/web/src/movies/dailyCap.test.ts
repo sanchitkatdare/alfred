@@ -28,11 +28,13 @@ describe("daily assistant cap", () => {
     expect(() => recordQuestion(day1, blocked)).not.toThrow();
   });
 
-  it("counts answers and failures after a model call, not refusals before one", () => {
-    expect(countsTowardCap(undefined)).toBe(true);
-    expect(countsTowardCap("The model took too long.")).toBe(true);
-    expect(countsTowardCap("Stopped.")).toBe(true);
-    expect(countsTowardCap(TOO_MANY_REQUESTS)).toBe(false);
-    expect(countsTowardCap(VERIFY_FIRST)).toBe(false);
+  it("counts answers and failures, not refusals before the first model call", () => {
+    expect(countsTowardCap(undefined, 1)).toBe(true);
+    expect(countsTowardCap("The model took too long.", 0)).toBe(true);
+    expect(countsTowardCap("Stopped.", 0)).toBe(true);
+    expect(countsTowardCap(TOO_MANY_REQUESTS, 0)).toBe(false);
+    expect(countsTowardCap(VERIFY_FIRST, 0)).toBe(false);
+    expect(countsTowardCap(TOO_MANY_REQUESTS, 2)).toBe(true);
+    expect(countsTowardCap(VERIFY_FIRST, 1)).toBe(true);
   });
 });

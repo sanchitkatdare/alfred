@@ -36,10 +36,11 @@ export function useAssistantConversation(ask: (question: string, options: AskOpt
   const abort = useRef<AbortController | null>(null);
   const nextTurnId = useRef(1);
 
-  /** Runs one question. Resolves to the error the user sees, or undefined after an answer. */
-  const runAssistant = async (query: string, hints: SearchHints, logRules: (entry: number) => void, tier: "default" | "oracle" = "default"): Promise<string | undefined> => {
+  /** Runs one question. Resolves to the error the user sees (undefined after an answer) and the model calls that finished. */
+  const runAssistant = async (query: string, hints: SearchHints, logRules: (entry: number) => void, tier: "default" | "oracle" = "default"): Promise<{ error?: string; modelCalls: number }> => {
     const question = query.trim();
-    if (!question) return;
+    let modelCalls = 0;
+    if (!question) return { modelCalls };
     const id = nextTurnId.current++;
     const update = (change: (t: Turn) => Turn) => setTurns((all) => all.map((t) => (t.id === id ? change(t) : t)));
     const note = tier === "oracle" ? `Oracle can take up to ${QUESTION_LIMIT_MS.oracle / 1000} s. Stop ends it early.` : undefined;
@@ -59,6 +60,7 @@ export function useAssistantConversation(ask: (question: string, options: AskOpt
         tier,
         signal: abort.current.signal,
         onEvent: (e) => {
+          if (e.type === "llm_response") modelCalls++;
           const movies = e.type === "tool_result" ? (e.result as { movies?: { id: number; title: string; year: number }[] }).movies : undefined;
           if (movies?.length) found = movies;
           for (const m of movies ?? []) seen.set(m.id, m);
@@ -80,11 +82,11 @@ export function useAssistantConversation(ask: (question: string, options: AskOpt
       const outcome = turnOutcome(result, tier, found, [...seen.values()]);
       if (outcome.status === "done") history.current = result.transcript.filter((m) => m.role !== "system");
       update((t) => ({ ...t, ...outcome }));
-      return outcome.error;
+      return { error: outcome.error, modelCalls };
     } catch (e) {
       const error = friendlyError(e);
       update((t) => ({ ...t, status: "failed", error, offerOracle: tier === "default" }));
-      return error;
+      return { error, modelCalls };
     } finally {
       dev.finish(entry);
       currentEntry.current = null;

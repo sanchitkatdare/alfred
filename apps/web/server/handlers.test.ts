@@ -131,7 +131,7 @@ describe("Turnstile session", () => {
     vi.stubGlobal("fetch", async () => Response.json({ success: true }));
     const ok = await handleApi(post("/api/movies/session", { token: "XXXX.DUMMY.TOKEN.XXXX" }), envWith(vi.fn()));
     expect(ok.status).toBe(200);
-    expect(ok.headers.get("Set-Cookie")).toMatch(new RegExp(`^${SESSION_COOKIE}=\\d+\\.[0-9a-f]{64}; Max-Age=3600; Path=/api; HttpOnly; Secure; SameSite=Strict$`));
+    expect(ok.headers.get("Set-Cookie")).toMatch(new RegExp(`^${SESSION_COOKIE}=\\d+\\.[0-9a-f]{64}; Max-Age=3600; Path=/api; HttpOnly; SameSite=Strict$`));
     vi.stubGlobal("fetch", async () => Response.json({ success: false }));
     expect((await handleApi(post("/api/movies/session", { token: "bad" }), envWith(vi.fn()))).status).toBe(403);
     expect((await handleApi(post("/api/movies/session", {}), envWith(vi.fn()))).status).toBe(400);

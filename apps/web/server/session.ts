@@ -38,8 +38,11 @@ export async function hasSession(request: Request, secret: string, nowSeconds: n
   return sameText(signature, await hmac(secret, expires));
 }
 
-export function sessionCookie(value: string): string {
-  return `${SESSION_COOKIE}=${value}; Max-Age=${SESSION_SECONDS}; Path=/api; HttpOnly; Secure; SameSite=Strict`;
+/** `Secure` everywhere except plain-http local development, where some browsers (older Safari) would drop the cookie. */
+export function sessionCookie(value: string, requestUrl: string): string {
+  const url = new URL(requestUrl);
+  const localHttp = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  return `${SESSION_COOKIE}=${value}; Max-Age=${SESSION_SECONDS}; Path=/api; HttpOnly;${localHttp ? "" : " Secure;"} SameSite=Strict`;
 }
 
 /** Asks Cloudflare whether the Turnstile token is valid. Network failures count as not valid. */
